@@ -746,19 +746,22 @@ final class SetupSteps {
      * Turns Google Play back on where it was turned off, once, during setup; later the user's choice stands, so the
      * launcher doesn't keep it on the way it keeps the device settings. The computer can leave it as it is.
      */
-    private Outcome enableGooglePlay() throws StopException {
+    private Outcome enableGooglePlay() {
         if (!options.getBoolean(SetupService.EXTRA_GOOGLE_PLAY, true)) return Outcome.DONE;
-        StringBuilder enable = new StringBuilder();
+        // Satellite works without Google Play, so this never stops setup: a part that isn't on the device (some Orbit
+        // Player models are said to ship without it) is left out, and one that doesn't come on is said and left.
+        boolean turnedOn = false;
+        boolean failed = false;
         for (String pkg : GOOGLE_PLAY) {
             Integer state = DeviceSetup.enabledState(pm, pkg);
-            if (state != null && DeviceSetup.isDisabled(state)) {
-                if (enable.length() > 0) enable.append(" && ");
-                enable.append("pm enable ").append(pkg);
-            }
+            if (state == null || !DeviceSetup.isDisabled(state)) continue;
+            root("pm enable " + pkg);
+            Integer now = DeviceSetup.enabledState(pm, pkg);
+            if (now != null && !DeviceSetup.isDisabled(now)) turnedOn = true;
+            else failed = true;
         }
-        if (enable.length() == 0) return Outcome.DONE;
-        rootOrStop(enable.toString(), "Setup couldn't turn on Google Play.");
-        listener.say("Turned on Google Play.");
+        if (failed) listener.say("Setup couldn't turn on Google Play, so it carries on without it.");
+        else if (turnedOn) listener.say("Turned on Google Play.");
         return Outcome.DONE;
     }
 
