@@ -1,7 +1,11 @@
 package dev.emassey0135.satellite.launcher;
 
+import android.content.ComponentName;
 import android.content.Context;
+import android.content.Intent;
 import android.content.pm.PackageInfo;
+import android.content.pm.PackageManager;
+import android.content.pm.ResolveInfo;
 import android.provider.Settings;
 
 /**
@@ -74,8 +78,17 @@ enum Reader {
     /** The address setup opens the step aside script from ({@link ScriptProvider}). */
     String scriptUri() { return "content://" + SetupSteps.LAUNCHER + ".scripts/" + script; }
 
-    /** Its accessibility service, as Android names it in the list of enabled services, if it doesn't say otherwise. */
-    String defaultService() { return pkg + "/com.google.android.marvin.talkback.TalkBackService"; }
+    /**
+     * Its accessibility service, as the installed copy declares it, or TalkBack's name, which both have kept, if it
+     * isn't installed.
+     */
+    ComponentName service(PackageManager pm) {
+        Intent intent = new Intent("android.accessibilityservice.AccessibilityService").setPackage(pkg);
+        for (ResolveInfo info : pm.queryIntentServices(intent, PackageManager.GET_META_DATA)) {
+            if (info.serviceInfo != null) return new ComponentName(info.serviceInfo.packageName, info.serviceInfo.name);
+        }
+        return new ComponentName(pkg, "com.google.android.marvin.talkback.TalkBackService");
+    }
 
     /**
      * Whether an APK of it can use another app as a braille display through the names the hook uses: Backtalk from when

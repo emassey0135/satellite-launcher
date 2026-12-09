@@ -9,6 +9,7 @@ import android.provider.Settings;
 import android.util.Log;
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
@@ -133,7 +134,7 @@ final class DeviceSetup {
     }
 
     /** The enabled-services list without the services of these packages. */
-    static String withoutPackages(String current, java.util.Collection<String> packages) {
+    static String withoutPackages(String current, Collection<String> packages) {
         List<String> kept = new ArrayList<>();
         if (current != null) {
             for (String entry : current.split(":")) {

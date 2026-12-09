@@ -687,23 +687,13 @@ final class SetupSteps {
         boolean on = Settings.Secure.getInt(context.getContentResolver(), Settings.Secure.ACCESSIBILITY_ENABLED, 0) == 1;
         List<String> others = new ArrayList<>();
         for (Reader r : Reader.values()) if (r != reader) others.add(r.pkg);
-        String list = DeviceSetup.withServices(DeviceSetup.withoutPackages(services, others), readerService());
+        String list = DeviceSetup.withServices(DeviceSetup.withoutPackages(services, others),
+                reader.service(pm).flattenToString());
         if (on && list.equals(services)) return Outcome.DONE;
         rootOrStop("settings put secure enabled_accessibility_services " + SetupBackup.quote(list)
                 + " && settings put secure accessibility_enabled 1", "Setup couldn't turn " + reader.label + " on.");
         listener.say("Turned " + reader.label + " on.");
         return Outcome.DONE;
-    }
-
-    /** The screen reader's accessibility service, as the installed copy declares it. */
-    private String readerService() {
-        Intent service = new Intent("android.accessibilityservice.AccessibilityService").setPackage(reader.pkg);
-        for (ResolveInfo info : pm.queryIntentServices(service, PackageManager.GET_META_DATA)) {
-            if (info.serviceInfo != null) {
-                return new ComponentName(info.serviceInfo.packageName, info.serviceInfo.name).flattenToString();
-            }
-        }
-        return reader.defaultService();
     }
 
     /** The screen reader binds the Satellite hook's display service; if it hasn't, the hook asks it to look again. */

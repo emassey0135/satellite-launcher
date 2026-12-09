@@ -1,7 +1,9 @@
 package dev.emassey0135.satellite.launcher;
 
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * How the device was before setup, as a shell script that puts it back: {@code restore.sh}, run as root. It needs no
@@ -26,7 +28,7 @@ final class SetupBackup {
     boolean lsposedConfigLogSaved;
     boolean hookInstalled;
     /** The screen readers for Android apps (Backtalk, SandFly) that were installed, by package. */
-    final java.util.Set<String> readersInstalled = new java.util.HashSet<>();
+    final Set<String> readersInstalled = new HashSet<>();
     /** Magisk policies' notification setting by app uid. */
     final Map<Integer, Integer> rootNotifications = new LinkedHashMap<>();
     int launcherUid;

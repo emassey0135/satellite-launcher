@@ -4,12 +4,15 @@ import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
 import android.os.SystemClock;
+import android.provider.Settings;
 import android.util.Log;
 
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.regex.Pattern;
 
 /**
  * Starts the screen reader for Android apps again after it crashed. Android 11 starts a crashed accessibility service
@@ -68,7 +71,7 @@ public final class ReaderWatch extends BroadcastReceiver {
                     + "isn't available"));
             return;
         }
-        if (restartPlanned(context, reader)) {
+        if (restartPlanned(context.getPackageManager(), reader)) {
             Log.i(TAG, reader.label + " let go of the Orbit display, and Android is starting it again");
             return;
         }
@@ -82,8 +85,8 @@ public final class ReaderWatch extends BroadcastReceiver {
             return;
         }
         Log.i(TAG, reader.label + " isn't running though it is on; turning it off and on again");
-        String services = android.provider.Settings.Secure.getString(context.getContentResolver(),
-                android.provider.Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES);
+        String services = Settings.Secure.getString(context.getContentResolver(),
+                Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES);
         String without = DeviceSetup.withoutPackages(services, Collections.singletonList(reader.pkg));
         RootQuery.exec("settings put secure enabled_accessibility_services " + SetupBackup.quote(without)
                 + " && sleep 1 && settings put secure enabled_accessibility_services " + SetupBackup.quote(services));
@@ -91,24 +94,15 @@ public final class ReaderWatch extends BroadcastReceiver {
     }
 
     /** Whether Android has the screen reader's accessibility service in its list of services to start again. */
-    private static boolean restartPlanned(Context context, Reader reader) {
-        String services = android.provider.Settings.Secure.getString(context.getContentResolver(),
-                android.provider.Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES);
-        String component = null;
-        for (String entry : services == null ? new String[0] : services.split(":")) {
-            if (entry.startsWith(reader.pkg + "/")) component = entry;
-        }
-        android.content.ComponentName name =
-                android.content.ComponentName.unflattenFromString(component != null ? component : reader.defaultService());
-        if (name == null) return false;
+    private static boolean restartPlanned(PackageManager pm, Reader reader) {
         String dump = RootQuery.exec("dumpsys activity services " + reader.pkg).output;
-        return restarting(dump, name.flattenToShortString());
+        return restarting(dump, reader.service(pm).flattenToShortString());
     }
 
     /** Whether {@code dump}, from dumpsys activity services, lists {@code service} as being started again. */
     static boolean restarting(String dump, String service) {
-        return dump.contains("Restarting ServiceRecord{") && dump.matches("(?s).*\\* Restarting ServiceRecord\\{\\S+ u\\d+ "
-                + java.util.regex.Pattern.quote(service) + "\\}.*");
+        return Pattern.compile("\\* Restarting ServiceRecord\\{\\S+ u\\d+ " + Pattern.quote(service) + "\\}")
+                .matcher(dump).find();
     }
 
     /** Whether there have been fewer than {@link #MAX_RESTARTS} in the last {@link #WINDOW_MS}; if so, counts this one. */
