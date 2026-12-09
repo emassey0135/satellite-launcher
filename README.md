@@ -66,6 +66,11 @@ Tools runs setup again: to carry on once something it stopped for is put right, 
 Satellite Updates checks the latest releases of the launcher and the hook on GitHub, and installs newer ones through
 setup.
 
+If Backtalk or SandFly crashes, Android 11 sometimes leaves it off, though its setting still says it is on. The hook
+tells the launcher whenever the screen reader lets go of the Orbit display, and if after 10 seconds it is still meant
+to be on but isn't running, and Android isn't about to start it again, the launcher turns it off and on again (at most
+three times in ten minutes).
+
 ## Building
 
 The launcher's lists, menus, text entry and keys are drawn on the [Orbit SDK](https://github.com/emassey0135/orbit-sdk),
