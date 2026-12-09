@@ -131,6 +131,13 @@ class LauncherActivity : Activity() {
         super.onStop()
     }
 
+    /**
+     * Android's Back, from Backtalk or SandFly rather than the keypad, which the launcher's lists handle themselves.
+     * The home app stays: closed, Android would start a new copy at once, and nothing is gained.
+     */
+    @Deprecated("Android 11's way, which the Orbits run")
+    override fun onBackPressed() { }
+
     /** HOME while the launcher is already showing goes to the top, like Space with Z. Coming back from an app keeps the place. */
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
