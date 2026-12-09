@@ -15,3 +15,7 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = 'satellite-launcher'
+
+// The Orbit SDK (github.com/emassey0135/orbit-sdk), a git submodule: the launcher's lists, menus, text entry and
+// keypad are drawn on it.
+include ':orbit-sdk'

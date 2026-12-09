@@ -52,10 +52,12 @@ setup.
 
 ## Building
 
-The launcher builds with Gradle and JDK 21: `./gradlew assembleDebug`, and `./gradlew testDebugUnitTest` for the
-tests. GitHub Actions builds each push, signs it with Satellite's release key, and publishes it as the "dev"
-pre-release; each version tag is published as a release, which setup and Satellite Updates install. A build signed
-with another key can't update one signed with the release key, or be updated by it.
+The launcher's lists, menus, text entry and keys are drawn on the [Orbit SDK](https://github.com/emassey0135/orbit-sdk),
+which is a git submodule: clone with `git clone --recurse-submodules`, or run `git submodule update --init` in a clone
+made without it. The launcher builds with Gradle and JDK 21: `./gradlew assembleDebug`, and `./gradlew
+testDebugUnitTest` for the tests. GitHub Actions builds each push, signs it with Satellite's release key, and publishes
+it as the "dev" pre-release; each version tag is published as a release, which setup and Satellite Updates install. A
+build signed with another key can't update one signed with the release key, or be updated by it.
 
 ## License
 
