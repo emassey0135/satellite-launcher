@@ -16,7 +16,9 @@ import java.util.List;
  * again by itself only sometimes: not after it crashed twice within a minute, say, and then it stays off, though the
  * settings still say it is on, until it is turned on again. The Satellite hook tells this whenever Backtalk or SandFly
  * lets go of the Orbit display, which it does when it is turned off and when its process ends. After a moment for
- * Android to start it again itself, if it is still meant to be on but isn't running, it is turned off and on again.
+ * Android to start it again itself, if it is still meant to be on but isn't running, and Android hasn't planned to start
+ * it again later, it is turned off and on again. Not while Android plans to: when it did, the screen reader came back
+ * connected twice, and so would get everything twice.
  *
  * <p>Not while setup runs, which turns screen readers on and off itself, and at most {@link #MAX_RESTARTS} times in
  * {@link #WINDOW_MS}, so that one that crashes as it starts isn't started for ever.
@@ -66,6 +68,10 @@ public final class ReaderWatch extends BroadcastReceiver {
                     + "isn't available"));
             return;
         }
+        if (restartPlanned(context, reader)) {
+            Log.i(TAG, reader.label + " let go of the Orbit display, and Android is starting it again");
+            return;
+        }
         long now = System.currentTimeMillis();
         if (now - lastRestart < SETTLE_MS) {
             Log.i(TAG, reader.label + " was just started again, and may still be starting");
@@ -82,6 +88,27 @@ public final class ReaderWatch extends BroadcastReceiver {
         RootQuery.exec("settings put secure enabled_accessibility_services " + SetupBackup.quote(without)
                 + " && sleep 1 && settings put secure enabled_accessibility_services " + SetupBackup.quote(services));
         lastRestart = System.currentTimeMillis();
+    }
+
+    /** Whether Android has the screen reader's accessibility service in its list of services to start again. */
+    private static boolean restartPlanned(Context context, Reader reader) {
+        String services = android.provider.Settings.Secure.getString(context.getContentResolver(),
+                android.provider.Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES);
+        String component = null;
+        for (String entry : services == null ? new String[0] : services.split(":")) {
+            if (entry.startsWith(reader.pkg + "/")) component = entry;
+        }
+        android.content.ComponentName name =
+                android.content.ComponentName.unflattenFromString(component != null ? component : reader.defaultService());
+        if (name == null) return false;
+        String dump = RootQuery.exec("dumpsys activity services " + reader.pkg).output;
+        return restarting(dump, name.flattenToShortString());
+    }
+
+    /** Whether {@code dump}, from dumpsys activity services, lists {@code service} as being started again. */
+    static boolean restarting(String dump, String service) {
+        return dump.contains("Restarting ServiceRecord{") && dump.matches("(?s).*\\* Restarting ServiceRecord\\{\\S+ u\\d+ "
+                + java.util.regex.Pattern.quote(service) + "\\}.*");
     }
 
     /** Whether there have been fewer than {@link #MAX_RESTARTS} in the last {@link #WINDOW_MS}; if so, counts this one. */
