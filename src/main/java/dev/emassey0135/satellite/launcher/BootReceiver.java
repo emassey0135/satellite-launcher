@@ -8,12 +8,12 @@ import android.content.Intent;
  * At boot, re-arm Orbit's alarms and calendar reminders. Orbit's own launcher does this and nothing else does,
  * so a replacement home app must, or alarms and reminders are lost after every restart. Also checks the device
  * setup again, in case something changed it while starting up, and carries on with the setup if it restarted the
- * device.
+ * device, or stopped and can carry on by itself ({@link SetupResume}).
  */
 public class BootReceiver extends BroadcastReceiver {
     @Override public void onReceive(Context context, Intent intent) {
         if (!Intent.ACTION_BOOT_COMPLETED.equals(intent.getAction())) return;
-        SetupService.resumeIfRestarted(context);
+        SetupResume.watch(context);
         rescheduleOrbitAgendas(context);
         DeviceSetup.applyInBackground(context, false);
     }

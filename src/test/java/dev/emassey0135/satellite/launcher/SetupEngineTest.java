@@ -2,9 +2,11 @@ package dev.emassey0135.satellite.launcher;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
 import dev.emassey0135.satellite.launcher.SetupEngine.Outcome;
+import dev.emassey0135.satellite.launcher.SetupEngine.Resume;
 import dev.emassey0135.satellite.launcher.SetupEngine.Result;
 import dev.emassey0135.satellite.launcher.SetupEngine.Step;
 import dev.emassey0135.satellite.launcher.SetupEngine.StopException;
@@ -66,14 +68,14 @@ public class SetupEngineTest {
     @Test public void stopsAtAStepThatCantGoOnAndSaysWhy() {
         Step stop = new Step() {
             @Override public String name() { return "stop"; }
-            @Override public Outcome run() throws StopException { throw new StopException("Charge the battery."); }
+            @Override public Outcome run() throws StopException { throw new StopException("Charge the battery.", Resume.WHEN_CHARGED); }
         };
         SetupEngine engine = engine(step("a", Outcome.DONE), stop, step("never", Outcome.DONE));
         assertEquals(Result.STOPPED, engine.run(true));
         assertEquals(Arrays.asList("a"), ran);
-        assertEquals("Charge the battery.", said.get(said.size() - 1));
+        assertEquals("Charge the battery. Setup carries on by itself once the charger is connected.", said.get(said.size() - 1));
         assertTrue(store.state.inProgress);
-        assertFalse(SetupEngine.resumesAfterBoot(store.state)); // only setup's own restarts resume it
+        assertFalse(SetupEngine.resumesAfterBoot(store.state)); // only setup's own restarts resume it so
     }
 
     @Test public void aFailingStepStopsSetup() {
@@ -96,6 +98,59 @@ public class SetupEngineTest {
         assertEquals(SetupEngine.MAX_RESTARTS, device.restarts);
         device.boot++;
         assertEquals(Result.RESTARTING, engine.run(true)); // starting it again allows restarts again
+    }
+
+    /** A step that stops setup, saying "stopped", to carry on as [resume] says. */
+    private Step stopping(Resume resume) {
+        return new Step() {
+            @Override public String name() { return "stopping"; }
+            @Override public Outcome run() throws StopException { throw new StopException("stopped.", resume); }
+        };
+    }
+
+    @Test public void stoppedForTheBatteryItWaitsForTheChargerAndSaysSo() {
+        assertEquals(Result.STOPPED, engine(stopping(Resume.WHEN_CHARGED)).run(true));
+        assertEquals("stopped. Setup carries on by itself once the charger is connected.", said.get(said.size() - 1));
+        assertEquals(Resume.WHEN_CHARGED, SetupEngine.waitsFor(store.state, device.bootId()));
+        assertTrue("still in progress, so it hasn't finished", store.state.inProgress);
+    }
+
+    @Test public void stoppedForSomethingElseItTriesAgainAtTheNextStartThreeTimesInARow() {
+        SetupEngine engine = engine(stopping(Resume.AT_START));
+        engine.run(true);
+        assertEquals("stopped. Setup tries again the next time the device starts.", said.get(said.size() - 1));
+        assertNull("not again in the same start of the device", SetupEngine.waitsFor(store.state, device.bootId()));
+        for (int tries = 1; tries <= SetupEngine.MAX_AUTOMATIC_STARTS; tries++) {
+            device.boot++;
+            assertEquals(Resume.AT_START, SetupEngine.waitsFor(store.state, device.bootId()));
+            engine.run(true, true);
+        }
+        assertEquals("stopped. To try again, open the Satellite Launcher from the list of apps.", said.get(said.size() - 1));
+        device.boot++;
+        assertNull("it has tried by itself as often as it may", SetupEngine.waitsFor(store.state, device.bootId()));
+        engine.run(true);
+        device.boot++;
+        assertEquals("someone starting it begins the count again", Resume.AT_START, SetupEngine.waitsFor(store.state, device.bootId()));
+    }
+
+    @Test public void whatOnlyThePersonCanChangeWaitsForThem() {
+        engine(stopping(Resume.NEVER)).run(true);
+        assertEquals("stopped.", said.get(said.size() - 1));
+        device.boot++;
+        assertNull(SetupEngine.waitsFor(store.state, device.bootId()));
+    }
+
+    @Test public void aRunCutOffByTheDeviceGoingOffTriesAgainAtTheNextStart() {
+        store.state.inProgress = true; // as a run leaves it while it is under way
+        assertEquals(Resume.AT_START, SetupEngine.waitsFor(store.state, device.bootId()));
+    }
+
+    @Test public void aFinishedSetupOrOneRestartingWaitsForNothing() {
+        engine(step("a", Outcome.DONE)).run(true);
+        assertNull(SetupEngine.waitsFor(store.state, device.bootId()));
+        engine(step("a", Outcome.NEEDS_RESTART), SetupEngine.RESTART).run(true);
+        device.boot++;
+        assertNull("it carries on after its restart instead", SetupEngine.waitsFor(store.state, device.bootId()));
     }
 
     private SetupEngine engine(Step... steps) {
@@ -140,6 +195,9 @@ public class SetupEngineTest {
             c.needsRestart = s.needsRestart;
             c.restartRequestedIn = s.restartRequestedIn;
             c.restarts = s.restarts;
+            c.resume = s.resume;
+            c.stoppedIn = s.stoppedIn;
+            c.automaticStarts = s.automaticStarts;
             return c;
         }
     }

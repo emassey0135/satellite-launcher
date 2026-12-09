@@ -15,6 +15,7 @@ import android.os.SystemClock;
 import android.provider.Settings;
 
 import dev.emassey0135.satellite.launcher.SetupEngine.Outcome;
+import dev.emassey0135.satellite.launcher.SetupEngine.Resume;
 import dev.emassey0135.satellite.launcher.SetupEngine.Step;
 import dev.emassey0135.satellite.launcher.SetupEngine.StopException;
 
@@ -174,17 +175,22 @@ final class SetupSteps {
         String notOrbit = "This setup is only for the Orbit Speak and Orbit Player.";
         if (Build.VERSION.SDK_INT != Build.VERSION_CODES.R || installed("com.orbit.screenreader") == null
                 || !Arrays.asList(Build.SUPPORTED_64_BIT_ABIS).contains("arm64-v8a")) {
-            throw new StopException(notOrbit);
+            throw new StopException(notOrbit, Resume.NEVER);
         }
         if (!root("id").output.contains("uid=0")) {
             throw new StopException("Setup needs root access, which this device doesn't give it.");
         }
-        int battery = Power.batteryPercent(context);
-        if (battery >= 0 && battery < 50 && !Power.isCharging(context)) {
-            throw new StopException("Setup restarts the device several times. Charge the battery to at least half, "
-                    + "or connect the charger, and start setup again.");
+        if (!batteryReady(context)) {
+            throw new StopException("Setup restarts the device several times, so it needs the battery at least half "
+                    + "charged, or the charger connected.", Resume.WHEN_CHARGED);
         }
         return Outcome.DONE;
+    }
+
+    /** Whether the battery can take setup's restarts: at least half charged, or the charger connected. */
+    static boolean batteryReady(Context context) {
+        int battery = Power.batteryPercent(context);
+        return battery < 0 || battery >= 50 || Power.isCharging(context);
     }
 
     /**
@@ -200,7 +206,7 @@ final class SetupSteps {
         String what = needed.size() == 1 ? needed.get(0)
                 : String.join(", ", needed.subList(0, needed.size() - 1)) + " and " + needed.get(needed.size() - 1);
         throw new StopException("Setup needs to download " + what + ", and the device isn't connected to the internet. "
-                + "Connect it to Wi-Fi, then start setup again.");
+                + "Connect it to Wi-Fi.", Resume.WHEN_ONLINE);
     }
 
     /** Whether the device has a working internet connection, as Android has checked. */
@@ -357,12 +363,12 @@ final class SetupSteps {
     private Outcome installLsposed() throws Exception {
         if (root("[ -s " + STATE_DIR + "/boot-guard.log ]").ok()) {
             throw new StopException("LSPosed was turned off because the device couldn't finish starting with it. Setup "
-                    + "won't turn it on again; the log on the device says more.");
+                    + "won't turn it on again; the log on the device says more.", Resume.NEVER);
         }
         if (lsposedInstalled()) {
             if (root("[ -e " + LSPOSED_MODULE + "/disable ] || [ -e " + LSPOSED_MODULE + "/remove ]").ok()) {
                 throw new StopException("LSPosed is turned off or being removed in Magisk. Turn it on in Magisk, then "
-                        + "start setup again.");
+                        + "start setup again.", Resume.NEVER);
             }
             return Outcome.DONE;
         }
@@ -493,7 +499,8 @@ final class SetupSteps {
                 this::displayAllowed, () -> inDisplaySet("pref_external_displays_denied"),
                 "Setup couldn't ask Backtalk to use the Orbit's keys.");
         if (!allowed) {
-            throw new StopException("Backtalk wasn't allowed to use the Orbit's keys. Start setup again to be asked again.");
+            throw new StopException("Backtalk wasn't allowed to use the Orbit's keys. Start setup again to be asked again.",
+                    Resume.NEVER);
         }
         listener.say("Backtalk can use the Orbit's keys.");
         return Outcome.DONE;
@@ -688,7 +695,8 @@ final class SetupSteps {
             }
             if (attempt == 0) root("am broadcast -f 0x20 -n " + HOOK + "/.ConnectReceiver");
         }
-        throw new StopException("Backtalk isn't using the Orbit's keys. Check that Backtalk is on, then start setup again.");
+        throw new StopException("Backtalk isn't using the Orbit's keys. Check that Backtalk is on, then start setup again.",
+                Resume.NEVER);
     }
 
     /**
@@ -706,7 +714,10 @@ final class SetupSteps {
                 "Backtalk is asking to install the Orbit step aside script, which keeps it quiet in Orbit's apps. "
                         + "Choose Install.",
                 installed, () -> false, "Setup couldn't open the step aside script with Backtalk.");
-        if (!done) throw new StopException("The step aside script wasn't installed. Start setup again to be asked again.");
+        if (!done) {
+            throw new StopException("The step aside script wasn't installed. Start setup again to be asked again.",
+                    Resume.NEVER);
+        }
         return Outcome.DONE;
     }
 
@@ -729,7 +740,9 @@ final class SetupSteps {
     private Outcome setLocale() throws StopException {
         String locale = options.getString(SetupService.EXTRA_LOCALE, null);
         if (locale == null || locale.isEmpty()) return Outcome.DONE;
-        if (!isLanguageTag(locale)) throw new StopException("The language setup was given, " + locale + ", isn't one.");
+        if (!isLanguageTag(locale)) {
+            throw new StopException("The language setup was given, " + locale + ", isn't one.", Resume.NEVER);
+        }
         if (locale.equals(root("getprop persist.sys.locale").output.trim())) return Outcome.DONE;
         rootOrStop("setprop persist.sys.locale " + locale + " && settings put system system_locales " + locale,
                 "Setup couldn't set the device's language.");
@@ -910,8 +923,7 @@ final class SetupSteps {
             return f;
         } catch (Exception e) {
             listener.log("download failed: " + e);
-            throw new StopException("Setup couldn't download " + what + ". Check that the device is connected to Wi-Fi, "
-                    + "then start setup again.");
+            throw new StopException("Setup couldn't download " + what + ". Check that the device is connected to Wi-Fi.");
         }
     }
 

@@ -43,11 +43,14 @@ Satellite Setup installs the launcher and gives it root, then starts its setup (
 the device: it repairs Magisk if its own files are missing, turns on Zygisk, installs LSPosed, the Satellite hook and
 Backtalk, makes Backtalk use the Orbit's keys, and makes the launcher the home app. Every step checks first and changes
 only what isn't already as it should be, so running setup again repairs a device. It restarts the device when it needs
-to, and carries on by itself afterwards. Before it changes anything, it saves how the device was as a script,
+to, and carries on by itself afterwards. If it stops, it says why and carries on by itself once it can: once the
+charger is connected or the battery is half charged, once the device is online, or else at the next start of the
+device, up to three times in a row; what only the person can change (a question they turned down, say) waits for
+setup to be started again. Before it changes anything, it saves how the device was as a script,
 `/data/adb/satellite/restore.sh`, which puts it back; and a small Magisk module turns LSPosed off if the device can't
 finish starting.
 
-Opened as an app (Open after installing it, or from a list of apps) on a device where setup has never finished, the
+Opened as an app (Open after installing it, or from a list of apps) on a device where setup hasn't finished, the
 launcher starts setup itself, with its default options, so a launcher installed without a computer can set the device
 up. It needs root, which Magisk on the Orbits grants any app that asks, and an internet connection for the downloads.
 Until setup has installed the hook, the launcher gets none of the keypad.

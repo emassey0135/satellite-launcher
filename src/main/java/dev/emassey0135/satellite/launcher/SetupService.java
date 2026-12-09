@@ -46,6 +46,8 @@ public final class SetupService extends Service {
     static final String EXTRA_RESUME = "resume";
     /** Set when the user chose to install updates, which setup brings in with everything else. */
     static final String EXTRA_UPDATE = "update";
+    /** Setup started by itself, to carry on after it stopped ({@link SetupResume}). */
+    static final String EXTRA_AUTOMATIC = "automatic";
     /** Where the computer's choices are kept. */
     static final String OPTIONS = "setup";
     /** Whether to turn Google Play on where it was turned off (default true). */
@@ -86,6 +88,7 @@ public final class SetupService extends Service {
         setActive(true);
         boolean started = intent == null || !intent.getBooleanExtra(EXTRA_RESUME, false);
         boolean updating = intent != null && intent.getBooleanExtra(EXTRA_UPDATE, false);
+        boolean automatic = intent != null && intent.getBooleanExtra(EXTRA_AUTOMATIC, false);
         resuming = !started;
         android.content.SharedPreferences options = getSharedPreferences(OPTIONS, MODE_PRIVATE);
         for (String option : new String[] {EXTRA_GOOGLE_PLAY, EXTRA_TURN_OFF_DND}) {
@@ -121,8 +124,8 @@ public final class SetupService extends Service {
                         }
                     }, listener);
             if (!started) waitUntilStarted();
-            listener.say(!started ? "Continuing setup." : updating ? "Installing updates." : "Setting up the device.");
-            SetupEngine.Result result = engine.run(started);
+            listener.say(!started || automatic ? "Continuing setup." : updating ? "Installing updates." : "Setting up the device.");
+            SetupEngine.Result result = engine.run(started, automatic);
             Log.i(TAG, "setup: " + result);
             if (result == SetupEngine.Result.FINISHED) {
                 File update = steps.launcherUpdate();
@@ -149,6 +152,8 @@ public final class SetupService extends Service {
             }
             if (result != SetupEngine.Result.RESTARTING) stopSelf();
             setActive(false);
+            // Stopped: carry on by itself once what it waits for is there, if it does.
+            main.post(() -> SetupResume.watch(this));
         }, "setup").start();
         return START_NOT_STICKY;
     }
@@ -268,7 +273,13 @@ public final class SetupService extends Service {
                 .build();
     }
 
-    private static String bootIdOf() {
+    /** How setup was left: its progress as saved. */
+    static SetupEngine.State savedState(Context context) {
+        return new FileStore(context).load();
+    }
+
+    /** An id that changes with every start of the device. */
+    static String bootIdOf() {
         try {
             return new String(Files.readAllBytes(new File("/proc/sys/kernel/random/boot_id").toPath()),
                     StandardCharsets.UTF_8).trim();
@@ -319,6 +330,16 @@ public final class SetupService extends Service {
                 state.needsRestart = o.optBoolean("needsRestart");
                 state.restartRequestedIn = o.optString("restartRequestedIn", null);
                 state.restarts = o.optInt("restarts");
+                String resume = o.optString("resume", null);
+                if (resume != null) {
+                    try {
+                        state.resume = SetupEngine.Resume.valueOf(resume);
+                    } catch (IllegalArgumentException e) {
+                        // A kind this version doesn't know: as if cut off.
+                    }
+                }
+                state.stoppedIn = o.optString("stoppedIn", null);
+                state.automaticStarts = o.optInt("automaticStarts");
             } catch (Exception e) {
                 // Never run, or unreadable: start afresh.
             }
@@ -332,6 +353,9 @@ public final class SetupService extends Service {
                 o.put("needsRestart", state.needsRestart);
                 if (state.restartRequestedIn != null) o.put("restartRequestedIn", state.restartRequestedIn);
                 o.put("restarts", state.restarts);
+                if (state.resume != null) o.put("resume", state.resume.name());
+                if (state.stoppedIn != null) o.put("stoppedIn", state.stoppedIn);
+                o.put("automaticStarts", state.automaticStarts);
                 File tmp = new File(file.getPath() + ".new");
                 Files.write(tmp.toPath(), o.toString().getBytes(StandardCharsets.UTF_8));
                 if (!tmp.renameTo(file)) throw new Exception("rename failed");

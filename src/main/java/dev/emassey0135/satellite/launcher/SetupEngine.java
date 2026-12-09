@@ -15,6 +15,24 @@ final class SetupEngine {
     /** The most restarts one run of setup may make; the full setup needs at most three. */
     static final int MAX_RESTARTS = 5;
 
+    /**
+     * How many times in a row setup starts by itself to try again after stopping for something that may go right
+     * another time ({@link Resume#AT_START}), before it waits for someone to start it.
+     */
+    static final int MAX_AUTOMATIC_STARTS = 3;
+
+    /** When setup that stopped carries on by itself. */
+    enum Resume {
+        /** Once the charger is connected or the battery is at least half full: it stopped for the battery. */
+        WHEN_CHARGED,
+        /** Once the device is online: it stopped for a download it couldn't make. */
+        WHEN_ONLINE,
+        /** The next time the device starts, a few times at most: something failed that may go right another time. */
+        AT_START,
+        /** Only when someone starts setup again: something only they can change, or that would fail the same way. */
+        NEVER,
+    }
+
     /** What a step found or did. */
     enum Outcome {
         /** Already as it should be, or done now. */
@@ -34,9 +52,17 @@ final class SetupEngine {
         /** What to tell the user. */
         final String spoken;
 
+        /** When setup carries on by itself. */
+        final Resume resume;
+
         StopException(String spoken) {
+            this(spoken, Resume.AT_START);
+        }
+
+        StopException(String spoken, Resume resume) {
             super(spoken);
             this.spoken = spoken;
+            this.resume = resume;
         }
     }
 
@@ -53,6 +79,12 @@ final class SetupEngine {
         /** The boot that asked for a restart, so that the next run can tell whether it happened. */
         String restartRequestedIn;
         int restarts;
+        /** When a run that stopped carries on by itself; null for one that didn't stop (cut off by the device going off). */
+        Resume resume;
+        /** The boot a run stopped in, so that {@link Resume#AT_START} waits for the next one. */
+        String stoppedIn;
+        /** How many runs in a row setup started by itself; someone starting it begins the count again. */
+        int automaticStarts;
     }
 
     interface Store {
@@ -92,6 +124,11 @@ final class SetupEngine {
      * back up from setup's own restart), which also allows it as many restarts again.
      */
     Result run(boolean started) {
+        return run(started, false);
+    }
+
+    /** {@link #run(boolean)}, {@code automatic} when setup started by itself to carry on after it stopped. */
+    Result run(boolean started, boolean automatic) {
         State state = store.load();
         String boot = device.bootId();
         if (!state.inProgress) {
@@ -99,6 +136,10 @@ final class SetupEngine {
             state.inProgress = true;
         }
         if (started) state.restarts = 0;
+        if (automatic) state.automaticStarts++;
+        else if (started) state.automaticStarts = 0;
+        state.resume = null;
+        state.stoppedIn = null;
         if (state.restartRequestedIn != null && !state.restartRequestedIn.equals(boot)) {
             state.needsRestart = false; // the restart happened
             state.restartRequestedIn = null;
@@ -110,7 +151,7 @@ final class SetupEngine {
                 if (!state.needsRestart) continue;
                 if (state.restarts >= MAX_RESTARTS) {
                     return stop(state, "Setup stopped, because the device restarted " + state.restarts
-                            + " times without finishing.");
+                            + " times without finishing.", Resume.NEVER);
                 }
                 state.restarts++;
                 state.restartRequestedIn = boot;
@@ -121,7 +162,7 @@ final class SetupEngine {
                     device.restart();
                 } catch (Exception e) {
                     listener.log("restart failed: " + e);
-                    return stop(state, "Setup stopped, because the device couldn't restart.");
+                    return stop(state, "Setup stopped, because the device couldn't restart.", Resume.AT_START);
                 }
                 return Result.RESTARTING;
             }
@@ -133,10 +174,10 @@ final class SetupEngine {
                 }
             } catch (StopException e) {
                 listener.log("stopped at " + step.name() + ": " + e.spoken);
-                return stop(state, e.spoken);
+                return stop(state, e.spoken, e.resume);
             } catch (Exception e) {
                 listener.log("failed at " + step.name() + ": " + e);
-                return stop(state, "Setup stopped, because a step failed: " + step.name() + ".");
+                return stop(state, "Setup stopped, because a step failed: " + step.name() + ".", Resume.AT_START);
             }
         }
         state.inProgress = false;
@@ -153,10 +194,40 @@ final class SetupEngine {
         return state.inProgress && state.restartRequestedIn != null;
     }
 
-    /** Stop where setup is; starting it again carries on. */
-    private Result stop(State state, String spoken) {
+    /** Stop where setup is, saying why and when it carries on by itself; starting it again carries on. */
+    private Result stop(State state, String spoken, Resume resume) {
+        state.resume = resume;
+        state.stoppedIn = device.bootId();
         store.save(state);
-        listener.say(spoken);
+        listener.say(spoken + carriesOn(state));
         return Result.STOPPED;
+    }
+
+    /** What is said after why setup stopped: when it carries on by itself, if it does. */
+    private static String carriesOn(State state) {
+        switch (state.resume) {
+            case WHEN_CHARGED: return " Setup carries on by itself once the charger is connected.";
+            case WHEN_ONLINE: return " Setup carries on by itself once the device is online.";
+            case AT_START:
+                if (state.automaticStarts < MAX_AUTOMATIC_STARTS) return " Setup tries again the next time the device starts.";
+                return " To try again, open the Satellite Launcher from the list of apps.";
+            default: return "";
+        }
+    }
+
+    /**
+     * What setup that stopped waits for before it carries on by itself, as of the boot {@code boot}; null when it won't:
+     * it finished, carries on after its own restart instead ({@link #resumesAfterBoot}), waits for someone, or has
+     * tried by itself as often as it may. A run cut off by the device going off tries again at the next start.
+     */
+    static Resume waitsFor(State state, String boot) {
+        if (!state.inProgress || resumesAfterBoot(state)) return null;
+        Resume resume = state.resume != null ? state.resume : Resume.AT_START;
+        switch (resume) {
+            case AT_START:
+                return state.automaticStarts < MAX_AUTOMATIC_STARTS && !boot.equals(state.stoppedIn) ? resume : null;
+            case NEVER: return null;
+            default: return resume;
+        }
     }
 }

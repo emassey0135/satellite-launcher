@@ -68,7 +68,8 @@ public final class LauncherApp extends Application {
         registerReceiver(orbitPackages, packages);
         DeviceSetup.applyInBackground(this, true);
         // As the home app, the launcher starts well before Android announces that the device has started, so carry on
-        // with setup from here if it restarted the device; BootReceiver does too, in case it isn't the home app yet.
-        SetupService.resumeIfRestarted(this);
+        // with setup from here if it restarted the device, or stopped and can carry on by itself; BootReceiver does
+        // too, in case it isn't the home app yet.
+        SetupResume.watch(this);
     }
 }
