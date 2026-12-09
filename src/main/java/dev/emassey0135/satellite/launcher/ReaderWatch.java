@@ -30,6 +30,9 @@ public final class ReaderWatch extends BroadcastReceiver {
     private static final long WINDOW_MS = 10 * 60_000;
     private static final String PREFS = "reader_watch";
     private static final String RESTARTS = "restarts";
+    /** How long a reader started again here has to start before it is checked again. */
+    private static final long SETTLE_MS = 20_000;
+    private static volatile long lastRestart;
 
     @Override public void onReceive(Context context, Intent intent) {
         if (!ACTION.equals(intent.getAction())) return;
@@ -49,11 +52,25 @@ public final class ReaderWatch extends BroadcastReceiver {
 
     private static void check(Context context, String pkg) {
         Reader reader = Reader.enabled(context);
-        if (reader == null || !reader.pkg.equals(pkg)) return; // turned off, or switched
-        if (SetupService.isActive(context)) return;
+        if (reader == null || !reader.pkg.equals(pkg)) {
+            Log.i(TAG, pkg + " let go of the Orbit display, and it is off now");
+            return;
+        }
+        if (SetupService.isActive(context)) {
+            Log.i(TAG, reader.label + " let go of the Orbit display while setup runs");
+            return;
+        }
         RootQuery.Result running = RootQuery.exec("pidof " + reader.pkg);
-        if (!running.started || !running.output.trim().isEmpty()) return; // can't tell, or running
+        if (!running.started || !running.output.trim().isEmpty()) {
+            Log.i(TAG, reader.label + " let go of the Orbit display, and " + (running.started ? "it is running" : "root "
+                    + "isn't available"));
+            return;
+        }
         long now = System.currentTimeMillis();
+        if (now - lastRestart < SETTLE_MS) {
+            Log.i(TAG, reader.label + " was just started again, and may still be starting");
+            return;
+        }
         if (!allowRestart(context, now)) {
             Log.w(TAG, reader.label + " isn't running, but it was started again too often already");
             return;
@@ -64,6 +81,7 @@ public final class ReaderWatch extends BroadcastReceiver {
         String without = DeviceSetup.withoutPackages(services, Collections.singletonList(reader.pkg));
         RootQuery.exec("settings put secure enabled_accessibility_services " + SetupBackup.quote(without)
                 + " && sleep 1 && settings put secure enabled_accessibility_services " + SetupBackup.quote(services));
+        lastRestart = System.currentTimeMillis();
     }
 
     /** Whether there have been fewer than {@link #MAX_RESTARTS} in the last {@link #WINDOW_MS}; if so, counts this one. */
