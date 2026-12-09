@@ -89,6 +89,7 @@ class LauncherActivity : Activity() {
         }
         BootReceiver.rescheduleOrbitAgendas(this)
         SetupService.watch(setupChanged)
+        startSetupIfOpened(intent)
         showSetup()
         session.created()
     }
@@ -134,6 +135,18 @@ class LauncherActivity : Activity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         if (inFront && intent.hasCategory(Intent.CATEGORY_HOME)) homePressed = true
+        startSetupIfOpened(intent)
+    }
+
+    /**
+     * Opened as an app (Open after installing it, or from a list of apps) on a device where setup has never finished:
+     * setup starts, so that the launcher can be set up without a computer. Not as the home app, so a setup that keeps
+     * stopping isn't started again at every start of the device, and not when Satellite Setup starts it itself.
+     */
+    private fun startSetupIfOpened(intent: Intent?) {
+        if (intent?.action == Intent.ACTION_MAIN && intent.hasCategory(Intent.CATEGORY_LAUNCHER)) {
+            SetupService.startIfNeverFinished(this)
+        }
     }
 
     override fun onDestroy() {

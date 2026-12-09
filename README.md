@@ -47,6 +47,11 @@ to, and carries on by itself afterwards. Before it changes anything, it saves ho
 `/data/adb/satellite/restore.sh`, which puts it back; and a small Magisk module turns LSPosed off if the device can't
 finish starting.
 
+Opened as an app (Open after installing it, or from a list of apps) on a device where setup has never finished, the
+launcher starts setup itself, with its default options, so a launcher installed without a computer can set the device
+up. It needs root, which Magisk on the Orbits grants any app that asks, and an internet connection for the downloads.
+Until setup has installed the hook, the launcher gets none of the keypad.
+
 Satellite Updates checks the latest releases of the launcher and the hook on GitHub, and installs newer ones through
 setup.
 

@@ -198,6 +198,27 @@ public final class SetupService extends Service {
         return SetupEngine.resumesAfterBoot(state) && !state.restartRequestedIn.equals(bootIdOf());
     }
 
+    /**
+     * Whether setup has run to the end on this device. Never run, there is no progress file; stopped partway, or ended
+     * by the device going off in the middle, the file still says it is in progress. A run of Satellite Updates counts
+     * the same way.
+     */
+    static boolean hasFinished(Context context) {
+        return FileStore.file(context).exists() && !new FileStore(context).load().inProgress;
+    }
+
+    /**
+     * Starts setup, with its default options, if it has never finished and isn't running: for a launcher opened as an
+     * app, which is how it is started on a device it was installed on without a computer (Satellite Setup starts setup
+     * itself). Until setup has installed the hook, the launcher gets none of the keypad, so there is nothing else it
+     * could do.
+     */
+    static void startIfNeverFinished(Context context) {
+        if (isActive(context) || hasFinished(context)) return;
+        Log.i(TAG, "setup has never finished: starting it");
+        context.startForegroundService(new Intent(context, SetupService.class));
+    }
+
     /** Whether setup is running, or about to carry on after its restart. */
     static boolean isActive(Context context) {
         return active || resumePending(context);
@@ -286,7 +307,9 @@ public final class SetupService extends Service {
     private static final class FileStore implements SetupEngine.Store {
         private final File file;
 
-        FileStore(Context context) { file = new File(context.getFilesDir(), "setup-state.json"); }
+        FileStore(Context context) { file = file(context); }
+
+        static File file(Context context) { return new File(context.getFilesDir(), "setup-state.json"); }
 
         @Override public SetupEngine.State load() {
             SetupEngine.State state = new SetupEngine.State();
