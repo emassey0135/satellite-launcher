@@ -102,6 +102,19 @@ public class LauncherModelTest {
         assertEquals("power", top.get(top.size() - 1).actionId);
     }
 
+    @Test public void satelliteSetupIsLastInToolsInANewMenuAndAnOldOne() {
+        model.restore(null, installed);
+        List<Node> tools = folder("Tools").children;
+        assertEquals("setup", tools.get(tools.size() - 1).actionId);
+
+        model = new TestModel();
+        model.restore("{\"tree\":[{\"t\":\"f\",\"n\":\"Tools\",\"c\":[{\"t\":\"x\",\"id\":\"format\","
+                + "\"n\":\"Format SD Card\"}]}],\"hidden\":[]}", installed);
+        tools = folder("Tools").children;
+        assertEquals("added to a menu saved before it existed", "setup", tools.get(tools.size() - 1).actionId);
+        assertEquals("Satellite Setup", model.labelOf(tools.get(tools.size() - 1)));
+    }
+
     @Test public void builtInItemsTakeTheirCurrentNames() {
         String saved = "{\"tree\":[{\"t\":\"f\",\"n\":\"Tools\",\"c\":[{\"t\":\"x\",\"id\":\"updates\","
                 + "\"n\":\"Check for Updates\"}]}],\"hidden\":[]}";

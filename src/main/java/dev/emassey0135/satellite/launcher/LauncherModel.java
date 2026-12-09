@@ -253,6 +253,7 @@ class LauncherModel { // not final: tests replace isSelfVoicing, which needs a P
         addApps(tools, TOOLS_APPS, installed, used);
         tools.children.add(Node.action("updates", "Satellite Updates"));
         tools.children.add(Node.action("format", "Format SD Card"));
+        tools.children.add(Node.action("setup", "Satellite Setup"));
         root.children.add(tools);
 
         Node settings = Node.folder("Settings");
@@ -337,6 +338,7 @@ class LauncherModel { // not final: tests replace isSelfVoicing, which needs a P
                 {"battery", "Check Battery Status", "Tools"},
                 {"updates", "Satellite Updates", "Tools"},
                 {"format", "Format SD Card", "Tools"},
+                {"setup", "Satellite Setup", "Tools"},
                 {"sr_settings", "Screen Reader Settings", "Settings"},
                 {"userguide", "User Guide", "Help"},
                 {"about", "About Device", "Help"},

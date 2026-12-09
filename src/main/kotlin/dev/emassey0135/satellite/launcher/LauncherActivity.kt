@@ -415,6 +415,7 @@ class LauncherActivity : Activity() {
             "power" -> ui.powerOptions(session.reader)
             "format" -> ui.confirm("Format SD card? This erases everything on it") { if (it) formatSdCard() }
             "userguide" -> openUserGuide()
+            "setup" -> runSetup()
             else -> say("Not available")
         }
     }
@@ -456,6 +457,17 @@ class LauncherActivity : Activity() {
     /** The notification shade, where Backtalk reads notifications and their actions (dismiss, reply). */
     private fun openNotifications() {
         Thread({ RootQuery.run("cmd statusbar expand-notifications") }, "notifications").start()
+    }
+
+    /**
+     * Satellite Setup from the menu: to try again once something it stopped for is put right, or to check and repair a
+     * device that was set up. Asked first, since it may restart the device.
+     */
+    private fun runSetup() {
+        if (SetupService.isActive(this)) return say("Setup is already running.")
+        ui.confirm("Run Satellite Setup? It checks everything Satellite needs and puts right what isn't, and the device may restart.") { yes ->
+            if (yes) startForegroundService(Intent(this, SetupService::class.java))
+        }
     }
 
     // ---- user guide ------------------------------------------------------------------------------------------------

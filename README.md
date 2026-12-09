@@ -15,7 +15,7 @@ project.
 - **Your own arrangement.** With the context menu (Space with M on the Speak, MENU on the Player), you can move items
   up and down or into other folders, make, rename and delete folders, and hide apps.
 - **Built-in items:** the time and date, the battery, recent apps, notifications, Orbit's screen reader settings and
-  user guide, the Plus license, formatting the SD card, Satellite Updates, and the power options.
+  user guide, the Plus license, formatting the SD card, Satellite Updates, Satellite Setup, and the power options.
 - **Plus:** on the Orbit Speak, Orbit's Plus apps show only with an active Plus license, as on Orbit's home screen.
 
 ### Keys
@@ -53,7 +53,8 @@ finish starting.
 Opened as an app (Open after installing it, or from a list of apps) on a device where setup hasn't finished, the
 launcher starts setup itself, with its default options, so a launcher installed without a computer can set the device
 up. It needs root, which Magisk on the Orbits grants any app that asks, and an internet connection for the downloads.
-Until setup has installed the hook, the launcher gets none of the keypad.
+Until setup has installed the hook, the launcher gets none of the keypad. Once it has, Satellite Setup at the end of
+Tools runs setup again: to carry on once something it stopped for is put right, or to check and repair the device.
 
 Satellite Updates checks the latest releases of the launcher and the hook on GitHub, and installs newer ones through
 setup.
