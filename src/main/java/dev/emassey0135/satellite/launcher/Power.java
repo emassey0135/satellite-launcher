@@ -4,7 +4,10 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.os.BatteryManager;
+import android.os.RemoteException;
 import android.os.SystemClock;
+
+import dev.emassey0135.orbit.OrbitReader;
 
 import java.util.concurrent.atomic.AtomicBoolean;
 
@@ -23,12 +26,22 @@ final class Power {
     private Power() { }
 
     /** Restarts the device, or shuts it down; returns false if root wouldn't do it. Call off the main thread. */
-    static boolean go(ScreenReaderClient sr, boolean restart) {
+    static boolean go(OrbitReader reader, boolean restart) {
         // Without root, Android can't be asked, so the microcontroller isn't told either: it would stop the keys for a
         // restart that doesn't happen.
         if (!RootQuery.exec("id").ok()) return false;
-        if (sr != null && sr.isReady()) {
-            sr.sendData(COMMAND, new byte[] {restart ? RESTART : SHUT_DOWN});
+        if (reader != null && reader.isReady()) {
+            byte[] payload = {restart ? RESTART : SHUT_DOWN};
+            // Through Orbit's screen reader, which owns the keypad's serial line (its sendData, which the SDK leaves to
+            // the app), waited for so that the time to settle starts once it is sent.
+            reader.ask(Boolean.FALSE, service -> {
+                try {
+                    service.sendData(COMMAND, payload);
+                    return Boolean.TRUE;
+                } catch (RemoteException e) {
+                    return Boolean.FALSE;
+                }
+            });
             SystemClock.sleep(SETTLE_MS);
         }
         return RootQuery.exec(restart ? "svc power reboot" : "svc power shutdown").ok();
@@ -38,13 +51,13 @@ final class Power {
      * {@link #go} on a thread of its own, from the main thread, saying so if it fails. Once the device is going down,
      * choosing again does nothing.
      */
-    static void goInBackground(ScreenReaderClient sr, boolean restart) {
+    static void goInBackground(OrbitReader reader, boolean restart) {
         if (!going.compareAndSet(false, true)) return;
         new Thread(() -> {
-            if (go(sr, restart)) return;
+            if (go(reader, restart)) return;
             going.set(false);
-            if (sr != null) {
-                sr.speak("The device couldn't " + (restart ? "restart" : "shut down")
+            if (reader != null) {
+                reader.speak("The device couldn't " + (restart ? "restart" : "shut down")
                         + ", because the launcher doesn't have root access.");
             }
         }, "power").start();

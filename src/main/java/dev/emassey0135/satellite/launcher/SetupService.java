@@ -9,6 +9,9 @@ import android.content.Intent;
 import android.os.IBinder;
 import android.util.Log;
 
+import dev.emassey0135.orbit.KeyEvent;
+import dev.emassey0135.orbit.OrbitReader;
+
 import org.json.JSONObject;
 
 import java.io.File;
@@ -53,7 +56,8 @@ public final class SetupService extends Service {
     static final String EXTRA_LOCALE = "locale";
     private static final String CHANNEL = "setup";
 
-    private ScreenReaderClient sr;
+    /** Orbit's screen reader, which setup only speaks through: it never takes the keypad, which stays the launcher's. */
+    private OrbitReader sr;
     private final List<String> unspoken = new ArrayList<>();
     private final android.os.Handler main = new android.os.Handler(android.os.Looper.getMainLooper());
     /**
@@ -92,9 +96,8 @@ public final class SetupService extends Service {
         if (intent != null && intent.hasExtra(EXTRA_LOCALE)) {
             options.edit().putString(EXTRA_LOCALE, intent.getStringExtra(EXTRA_LOCALE)).commit();
         }
-        sr = new ScreenReaderClient(this, new ScreenReaderClient.Listener() {
-            @Override public void onReady() {
-                if (!sr.isScreenReaderReady()) return;
+        sr = new OrbitReader(this, new OrbitReader.Listener() {
+            @Override public void readerReady() {
                 if (resuming && speakAfter == 0) {
                     speakAfter = android.os.SystemClock.uptimeMillis() + SPEAK_AFTER_RESTART_MS;
                     main.postDelayed(SetupService.this::speakUnspoken, SPEAK_AFTER_RESTART_MS);
@@ -102,7 +105,8 @@ public final class SetupService extends Service {
                     speakUnspoken();
                 }
             }
-            @Override public void onKey(String keyName, int action, boolean longPress) { }
+            @Override public boolean key(KeyEvent event, boolean phoneKeypad) { return false; }
+            @Override public void settingsChanged() { }
         }, null);
         sr.bind();
         new Thread(() -> {
@@ -216,7 +220,7 @@ public final class SetupService extends Service {
     private void say(String message) {
         lastSaid = message;
         synchronized (unspoken) {
-            if (sr == null || !sr.isScreenReaderReady() || android.os.SystemClock.uptimeMillis() < speakAfter) {
+            if (sr == null || !sr.isReady() || android.os.SystemClock.uptimeMillis() < speakAfter) {
                 unspoken.add(message);
                 return;
             }

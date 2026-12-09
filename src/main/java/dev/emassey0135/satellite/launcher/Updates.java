@@ -127,4 +127,11 @@ final class Updates {
         if (info.signatures == null || info.signatures.length != 1) return null;
         return SetupSteps.sha256(info.signatures[0].toByteArray());
     }
+
+    /** Like "the Satellite hook to 0.6.0 and the Satellite Launcher to 0.2.0". */
+    static String describe(List<Release> releases) {
+        List<String> parts = new ArrayList<>();
+        for (Release r : releases) parts.add(r.app.name + " to " + r.versionName);
+        return String.join(" and ", parts);
+    }
 }
