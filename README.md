@@ -10,12 +10,18 @@ project.
 ## The home screen
 
 - **Every app.** Orbit's own apps are grouped as on Orbit's home screen, and apps that speak for themselves through
-  Orbit's screen reader are beside them. Other Android apps, which Backtalk reads, are in the Android Apps folder.
+  Orbit's screen reader are beside them. Other Android apps, which Backtalk or SandFly reads, are in the Android Apps
+  folder.
   Newly installed apps appear by themselves.
 - **Your own arrangement.** With the context menu (Space with M on the Speak, MENU on the Player), you can move items
   up and down or into other folders, make, rename and delete folders, and hide apps.
 - **Built-in items:** the time and date, the battery, recent apps, notifications, Orbit's screen reader settings and
-  user guide, the Plus license, formatting the SD card, Satellite Updates, Satellite Setup, and the power options.
+  user guide, the Plus license, formatting the SD card, Satellite Updates, Satellite Setup, the screen reader for
+  Android apps, and the power options.
+- **Android Screen Reader** (in Settings) chooses which screen reader reads Android apps:
+  [Backtalk](https://github.com/trypsynth/backtalk) or [SandFly](https://github.com/aaron-gh/SandFly), a fork of
+  Backtalk with scripts in Lua. Choosing the other runs setup with it, which downloads it if it isn't installed, asks
+  you to let it use the Orbit's keys and to install its step aside script, and turns it on in place of the first.
 - **Plus:** on the Orbit Speak, Orbit's Plus apps show only with an active Plus license, as on Orbit's home screen.
 
 ### Keys
@@ -41,7 +47,8 @@ The power button opens the power options over any app, with the same keys.
 
 Satellite Setup installs the launcher and gives it root, then starts its setup (`SetupService`), which does the rest on
 the device: it repairs Magisk if its own files are missing, turns on Zygisk, installs LSPosed, the Satellite hook and
-Backtalk, makes Backtalk use the Orbit's keys, and makes the launcher the home app. Every step checks first and changes
+the screen reader for Android apps (Backtalk unless SandFly was chosen), makes it use the Orbit's keys, and makes the
+launcher the home app. Every step checks first and changes
 only what isn't already as it should be, so running setup again repairs a device. It restarts the device when it needs
 to, and carries on by itself afterwards. If it stops, it says why and carries on by itself once it can: once the
 charger is connected or the battery is half charged, once the device is online, or else at the next start of the

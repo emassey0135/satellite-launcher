@@ -26,6 +26,14 @@ public class DeviceSetupTest {
         assertEquals(ORBIT, DeviceSetup.withServices(ORBIT, (String) null));
     }
 
+    @Test public void anotherScreenReaderIsTakenOut() {
+        String sandfly = "io.github.aaron_gh.sandfly/com.google.android.marvin.talkback.TalkBackService";
+        java.util.List<String> backtalk = java.util.Collections.singletonList("fyi.quin.backtalk");
+        assertEquals(ORBIT + ":" + sandfly, DeviceSetup.withoutPackages(ORBIT + ":" + BACKTALK + ":" + sandfly, backtalk));
+        assertEquals(ORBIT, DeviceSetup.withoutPackages(ORBIT, backtalk));
+        assertEquals("", DeviceSetup.withoutPackages(null, backtalk));
+    }
+
     @Test public void valueIsReadFromAContentRow() {
         assertEquals("1", RootQuery.valueField("Row: 0 key=isLicenseActivate, value=1, type=int\n", 0));
         assertEquals("en-ueb-g2.ctb", RootQuery.valueField("Row: 0 key=t, value=en-ueb-g2.ctb\n", 0));

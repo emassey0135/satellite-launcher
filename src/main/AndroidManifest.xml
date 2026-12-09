@@ -55,7 +55,7 @@
             android:exported="false"
             android:permission="android.permission.BIND_JOB_SERVICE" />
 
-        <!-- Serves only the public step aside script, which setup opens with Backtalk through root. -->
+        <!-- Serves only the public step aside scripts, which setup opens with Backtalk or SandFly through root. -->
         <provider
             android:name=".ScriptProvider"
             android:authorities="dev.emassey0135.satellite.launcher.scripts"

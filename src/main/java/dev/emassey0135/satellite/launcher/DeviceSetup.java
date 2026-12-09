@@ -132,6 +132,22 @@ final class DeviceSetup {
         return String.join(":", entries);
     }
 
+    /** The enabled-services list without the services of these packages. */
+    static String withoutPackages(String current, java.util.Collection<String> packages) {
+        List<String> kept = new ArrayList<>();
+        if (current != null) {
+            for (String entry : current.split(":")) {
+                if (entry.isEmpty()) continue;
+                int slash = entry.indexOf('/');
+                String pkg = slash < 0 ? entry : entry.substring(0, slash);
+                boolean dropped = false;
+                for (String p : packages) dropped |= pkg.equalsIgnoreCase(p);
+                if (!dropped) kept.add(entry);
+            }
+        }
+        return String.join(":", kept);
+    }
+
     static boolean isInstalled(PackageManager pm, String packageName) {
         try {
             pm.getApplicationInfo(packageName, 0);

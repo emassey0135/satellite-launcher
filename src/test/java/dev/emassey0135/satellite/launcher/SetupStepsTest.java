@@ -78,7 +78,7 @@ public class SetupStepsTest {
         b.zygisk = "0";
         b.lsposedInstalled = false;
         b.hookInstalled = false;
-        b.backtalkInstalled = true;
+        b.readersInstalled.add("fyi.quin.backtalk");
         b.rootNotifications.put(10170, 1);
         b.launcherUid = 10207;
         b.zenMode = 1;
@@ -95,6 +95,7 @@ public class SetupStepsTest {
         assertTrue(script.contains("touch /data/adb/modules/satellite_boot_guard/remove\n"));
         assertTrue(script.contains("pm uninstall dev.emassey0135.satellite.hook\n"));
         assertFalse(script.contains("pm uninstall fyi.quin.backtalk")); // it was there before
+        assertTrue(script.contains("pm uninstall io.github.aaron_gh.sandfly\n")); // it wasn't
         assertTrue(script.contains("rm -rf /data/adb/satellite\necho 'Restored.")); // the backup goes last
         assertTrue(script.contains("am start -a android.intent.action.MAIN -c android.intent.category.HOME\nrm -rf"));
         assertTrue(script.contains("UPDATE policies SET notification=1 WHERE uid=10170"));

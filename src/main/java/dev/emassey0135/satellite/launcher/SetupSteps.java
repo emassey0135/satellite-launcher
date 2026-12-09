@@ -36,12 +36,16 @@ import java.util.zip.ZipFile;
 
 /**
  * The steps that set up an Orbit Speak or Orbit Player: Magisk repaired if its own files are missing, LSPosed through
- * Zygisk, the Satellite hook, Backtalk using the Orbit's keys as a braille display, the step aside script, and this
- * launcher as the home app. The settings that Orbit updates can undo are left to {@link DeviceSetup}, which this runs
- * last and the launcher runs again whenever Orbit's apps change.
+ * Zygisk, the Satellite hook, the screen reader for Android apps (Backtalk or SandFly, as {@link Reader#chosen} says)
+ * using the Orbit's keys as a braille display, its step aside script, and this launcher as the home app. The settings
+ * that Orbit updates can undo are left to {@link DeviceSetup}, which this runs last and the launcher runs again whenever
+ * Orbit's apps change.
  *
- * <p>The launcher becomes the home app as soon as the hook works, before Backtalk, which it doesn't need; until then
- * Orbit's launcher stays the home app.
+ * <p>The launcher becomes the home app as soon as the hook works, before the screen reader, which it doesn't need; until
+ * then Orbit's launcher stays the home app.
+ *
+ * <p>Running setup with the other screen reader chosen switches to it: it is installed if it isn't, allowed to use the
+ * Orbit's keys, and turned on in place of the first, which stays installed.
  *
  * <p>What it installs is downloaded from where each is published, and checked: LSPosed against its checksum, apps
  * against the key their makers sign them with. A computer can instead put files in {@link #PAYLOAD} (only adb and root
@@ -59,20 +63,9 @@ final class SetupSteps {
     /** Where setup keeps its backup and the boot guard its count; only root can read it. */
     static final String STATE_DIR = "/data/adb/satellite";
     static final String HOOK = "dev.emassey0135.satellite.hook";
-    static final String BACKTALK = "fyi.quin.backtalk";
-    static final String BACKTALK_SERVICE = "fyi.quin.backtalk/com.google.android.marvin.talkback.TalkBackService";
-    static final String BRAILLE_DISPLAY_PERMISSION = "fyi.quin.backtalk.permission.BRAILLE_DISPLAY";
-    /** Opens Backtalk's question about whether an app may be its braille display. */
-    static final String ASK_BRAILLE_DISPLAY = "fyi.quin.backtalk.action.ASK_BRAILLE_DISPLAY";
-    private static final String APPROVAL_ACTIVITY =
-            "com.google.android.accessibility.braille.brailledisplay.platform.external.ExternalDisplayApprovalActivity";
-    /** Where Backtalk keeps the apps the user allowed to be braille displays; read with root. */
-    private static final String BACKTALK_DISPLAY_PREFS = "/data/user_de/0/" + BACKTALK + "/shared_prefs/braille_display.xml";
     static final String LSPOSED_MODULE = "/data/adb/modules/zygisk_lsposed";
     static final String LSPOSED_DB = "/data/adb/lspd/config/modules_config.db";
     static final String GUARD_MODULE = "/data/adb/modules/satellite_boot_guard";
-    static final String SCRIPT = "orbit-step-aside.js";
-    static final String SCRIPT_URI = "content://" + LAUNCHER + ".scripts/" + SCRIPT;
     /** Goes to the home screen, through root, as an app in the background can't. */
     static final String GO_HOME = "am start -a android.intent.action.MAIN -c android.intent.category.HOME";
 
@@ -83,10 +76,6 @@ final class SetupSteps {
     private static final String LSPOSED_SHA256 = "0ebc6bcb465d1c4b44b7220ab5f0252e6b4eb7fe43da74650476d2798bb29622";
     private static final int LSPOSED_VERSION = 7024;
     private static final String HOOK_APK = Updates.App.HOOK.apk;
-    private static final String BACKTALK_APK = "backtalk.apk";
-    /** Backtalk's development builds, which it updates itself from. */
-    private static final String BACKTALK_URL = "https://github.com/trypsynth/backtalk/releases/download/dev/backtalk.apk";
-    private static final String BACKTALK_CERT = "8ddba1d5edf9b7470850b19f756e4755b6a4d99ee793d5d9b608918a91ba0eb0";
     /** The apps the hook runs in. */
     private static final String[] HOOK_SCOPE = {"com.orbit.screenreader", "com.orbit.alarmclock", "com.orbit.updater"};
     private static final String MAGISK_APP = "com.topjohnwu.magisk";
@@ -117,6 +106,8 @@ final class SetupSteps {
     private final SetupEngine.Listener listener;
     /** The computer's choices (see {@link SetupService}), and what the first run left to do. */
     private final android.content.SharedPreferences options;
+    /** The screen reader for Android apps that this run sets up. */
+    private final Reader reader;
     /** Set when setup makes its backup, which only its first run does, until Do Not Disturb has been seen to. */
     private static final String DND_PENDING = "dnd_pending";
 
@@ -125,6 +116,7 @@ final class SetupSteps {
         this.pm = context.getPackageManager();
         this.listener = listener;
         this.options = context.getSharedPreferences(SetupService.OPTIONS, Context.MODE_PRIVATE);
+        this.reader = Reader.chosen(context);
     }
 
     List<Step> steps() {
@@ -146,15 +138,16 @@ final class SetupSteps {
                 step("turn the Satellite hook on in LSPosed", this::enableHook),
                 SetupEngine.RESTART,
                 step("check that the Satellite hook is working", this::checkHook),
-                // The launcher needs the hook (Orbit leaves its window alone and gives it the keypad), not Backtalk.
+                // The launcher needs the hook (Orbit leaves its window alone and gives it the keypad), not the screen
+                // reader.
                 step("make this launcher the home app", this::makeHome),
                 step("apply the device settings", this::applyDeviceSettings),
                 step("turn on Google Play", this::enableGooglePlay),
                 step("turn off Do Not Disturb", this::disableDoNotDisturb),
-                step("install Backtalk", this::installBacktalk),
-                step("let the Satellite hook be Backtalk's braille display", this::allowDisplay),
-                step("turn Backtalk on", this::enableBacktalk),
-                step("check that Backtalk uses the Orbit's keys", this::checkDisplay),
+                step("install " + reader.label, this::installReader),
+                step("let the Satellite hook be " + reader.label + "'s braille display", this::allowDisplay),
+                step("turn " + reader.label + " on", this::enableReader),
+                step("check that " + reader.label + " uses the Orbit's keys", this::checkDisplay),
                 step("install the step aside script", this::installScript));
     }
 
@@ -201,7 +194,7 @@ final class SetupSteps {
         List<String> needed = new ArrayList<>();
         if (!lsposedInstalled() && !haveFile(LSPOSED_ZIP)) needed.add("LSPosed");
         if (installed(HOOK) == null && !haveFile(HOOK_APK)) needed.add("the Satellite hook");
-        if (!backtalkReady() && !haveFile(BACKTALK_APK)) needed.add("Backtalk");
+        if (!readerReady() && !haveFile(reader.apk())) needed.add(reader.label);
         if (needed.isEmpty() || online()) return Outcome.DONE;
         String what = needed.size() == 1 ? needed.get(0)
                 : String.join(", ", needed.subList(0, needed.size() - 1)) + " and " + needed.get(needed.size() - 1);
@@ -257,7 +250,7 @@ final class SetupSteps {
         backup.zygisk = zygiskSetting();
         backup.lsposedInstalled = root("[ -d " + LSPOSED_MODULE + " ]").ok();
         backup.hookInstalled = installed(HOOK) != null;
-        backup.backtalkInstalled = installed(BACKTALK) != null;
+        for (Reader r : Reader.values()) if (installed(r.pkg) != null) backup.readersInstalled.add(r.pkg);
         for (String line : root("magisk --sqlite \"SELECT uid,notification FROM policies\"").output.split("\n")) {
             String uid = sqliteValue(line, "uid");
             String notification = sqliteValue(line, "notification");
@@ -391,26 +384,27 @@ final class SetupSteps {
     }
 
     /**
-     * Backtalk as it is, if it can use another app as a braille display; its updates come from Backtalk itself.
-     * Otherwise Backtalk's own release, if that can.
+     * The screen reader as it is, if it can use another app as a braille display; its updates come from the screen
+     * reader itself. Otherwise its own latest build, if that can.
      */
-    private Outcome installBacktalk() throws Exception {
-        if (backtalkReady()) return Outcome.DONE;
-        File apk = fetchPayloadIfPresent(BACKTALK_APK);
+    private Outcome installReader() throws Exception {
+        if (readerReady()) return Outcome.DONE;
+        String name = reader.label;
+        File apk = fetchPayloadIfPresent(reader.apk());
         boolean downloaded = apk == null;
-        if (downloaded) apk = obtain(BACKTALK_URL, BACKTALK_APK, "Backtalk");
+        if (downloaded) apk = obtain(reader.url, reader.apk(), name);
         PackageInfo info = archiveInfo(apk, PackageManager.GET_ACTIVITIES);
-        if (info == null || !BACKTALK.equals(info.packageName) || (downloaded && !BACKTALK_CERT.equals(Updates.signer(info)))) {
-            throw new StopException("The Backtalk that setup got isn't Backtalk's own.");
+        if (info == null || !reader.pkg.equals(info.packageName) || (downloaded && !reader.cert.equals(Updates.signer(info)))) {
+            throw new StopException("The " + name + " that setup got isn't " + name + "'s own.");
         }
-        if (!hasApprovalActivity(info)) {
-            throw new StopException("This version of Backtalk can't use the Orbit's keys yet, so setup can't go on.");
+        if (!reader.hasDisplayApi(info)) {
+            throw new StopException("This version of " + name + " can't use the Orbit's keys yet, so setup can't go on.");
         }
-        install(apk, "Backtalk");
-        if (!backtalkHasDisplayApi()) {
-            throw new StopException("This version of Backtalk can't use the Orbit's keys.");
+        install(apk, name);
+        if (!readerHasDisplayApi()) {
+            throw new StopException("This version of " + name + " can't use the Orbit's keys.");
         }
-        listener.say("Installed Backtalk.");
+        listener.say("Installed " + name + ".");
         return Outcome.DONE;
     }
 
@@ -481,39 +475,49 @@ final class SetupSteps {
     }
 
     /**
-     * Backtalk uses the Orbit display only once the user allows it in Backtalk, after a warning, so setup opens that
-     * question. Backtalk isn't on yet, so Orbit's screen reader reads it (the hook leaves Orbit speaking while the Orbit
-     * display isn't connected), and the user answers with the keypad.
+     * The screen reader uses the Orbit display only once the user allows it there, after a warning, so setup opens that
+     * question. The screen reader isn't on yet, so Orbit's screen reader reads it (the hook leaves Orbit speaking while
+     * the Orbit display isn't connected), and the user answers with the keypad.
      */
-    @android.annotation.SuppressLint("SdCardPath") // Backtalk's own storage, read with root
     private Outcome allowDisplay() throws Exception {
+        String name = reader.label;
+        if (!hookHasDisplay()) {
+            throw new StopException("This version of the Satellite hook can't be " + name + "'s braille display. Install "
+                    + "Satellite's updates, then start setup again.", Resume.NEVER);
+        }
         if (displayAllowed()) return Outcome.DONE;
         // The permission only lets the hook ask, and Android gives it to an app installed before the app that declares
         // it only when that app is installed again.
-        if (pm.checkPermission(BRAILLE_DISPLAY_PERMISSION, HOOK) != PackageManager.PERMISSION_GRANTED) {
+        if (pm.checkPermission(reader.displayPermission(), HOOK) != PackageManager.PERMISSION_GRANTED) {
             install(new File(pm.getApplicationInfo(HOOK, 0).sourceDir), "the Satellite hook");
         }
-        boolean allowed = askInBacktalk("am start -a " + ASK_BRAILLE_DISPLAY + " -p " + BACKTALK
-                        + " --es fyi.quin.backtalk.extra.PACKAGE " + HOOK,
-                "Backtalk is asking whether the Orbit's keys may be its braille display. Choose Allow.",
+        boolean allowed = askInReader("am start -a " + reader.askAction() + " -p " + reader.pkg
+                        + " --es " + reader.askExtra() + " " + HOOK,
+                name + " is asking whether the Orbit's keys may be its braille display. Choose Allow.",
                 this::displayAllowed, () -> inDisplaySet("pref_external_displays_denied"),
-                "Setup couldn't ask Backtalk to use the Orbit's keys.");
+                "Setup couldn't ask " + name + " to use the Orbit's keys.");
         if (!allowed) {
-            throw new StopException("Backtalk wasn't allowed to use the Orbit's keys. Start setup again to be asked again.",
+            throw new StopException(name + " wasn't allowed to use the Orbit's keys. Start setup again to be asked again.",
                     Resume.NEVER);
         }
-        listener.say("Backtalk can use the Orbit's keys.");
+        listener.say(name + " can use the Orbit's keys.");
         return Outcome.DONE;
     }
 
-    /** Whether the user has allowed the Satellite hook in Backtalk's list of braille display apps. */
+    /** Whether the installed hook has a braille display in the screen reader's API. */
+    private boolean hookHasDisplay() {
+        Intent display = new Intent().setComponent(new ComponentName(HOOK, HOOK + reader.hookService));
+        return pm.resolveService(display, 0) != null;
+    }
+
+    /** Whether the user has allowed the Satellite hook in the screen reader's list of braille display apps. */
     private boolean displayAllowed() {
         return inDisplaySet("pref_external_displays_allowed");
     }
 
-    /** Whether the Satellite hook is in one of Backtalk's sets of braille display apps: allowed, or not allowed. */
+    /** Whether the Satellite hook is in one of the screen reader's sets of braille display apps: allowed, or not allowed. */
     private boolean inDisplaySet(String name) {
-        String prefs = root("cat " + BACKTALK_DISPLAY_PREFS + " 2>/dev/null").output;
+        String prefs = root("cat " + reader.displayPrefs() + " 2>/dev/null").output;
         int set = prefs.indexOf("<set name=\"" + name + "\"");
         if (set < 0) return false;
         int end = prefs.indexOf("</set>", set);
@@ -529,14 +533,14 @@ final class SetupSteps {
     private static final long SETTLED_MS = 2 * 60_000;
 
     /**
-     * Opens a question in Backtalk with {@code command}, says {@code question}, and waits up to 5 minutes for the user to
-     * answer it ({@code answered}); false if they don't, or turn it down ({@code refused}).
+     * Opens a question in the screen reader with {@code command}, says {@code question}, and waits up to 5 minutes for the
+     * user to answer it ({@code answered}); false if they don't, or turn it down ({@code refused}).
      *
      * <p>The device must have been running for 2 minutes first: until then, the apps starting with it can keep the
-     * processor so busy that Android reports Backtalk as not responding while it asks. If the question goes away
+     * processor so busy that Android reports the screen reader as not responding while it asks. If the question goes away
      * without an answer, such as when the user chooses Close then, it is asked once more.
      */
-    private boolean askInBacktalk(String command, String question, Check answered, Check refused, String cantOpen)
+    private boolean askInReader(String command, String question, Check answered, Check refused, String cantOpen)
             throws StopException {
         long up = SystemClock.elapsedRealtime();
         if (up < SETTLED_MS) {
@@ -546,19 +550,19 @@ final class SetupSteps {
         for (int asked = 0; asked < 2; asked++) {
             RootQuery.Result open = root(command);
             if (!open.ok() || open.output.contains("Error")) throw new StopException(cantOpen);
-            listener.say(asked == 0 ? question : "Backtalk's question closed without an answer, so here it is again. "
-                    + question);
+            listener.say(asked == 0 ? question : reader.label + "'s question closed without an answer, so here it is "
+                    + "again. " + question);
             long until = SystemClock.uptimeMillis() + 5 * 60_000;
             boolean seen = false;
             while (SystemClock.uptimeMillis() < until) {
                 SystemClock.sleep(2000);
                 if (answered.test()) return true;
                 if (refused.test()) return false;
-                boolean showing = backtalkShowing();
+                boolean showing = readerShowing();
                 if (showing) {
                     seen = true;
                 } else if (seen) {
-                    // Gone: answered just now (Backtalk records it a moment later), or closed without an answer.
+                    // Gone: answered just now (the screen reader records it a moment later), or closed without an answer.
                     SystemClock.sleep(2000);
                     if (answered.test()) return true;
                     break;
@@ -570,11 +574,11 @@ final class SetupSteps {
     }
 
     /**
-     * Whether one of Backtalk's screens is in front, such as one asking the user something. Android's not responding
-     * warning shows over it without taking its place.
+     * Whether one of the screen reader's screens is in front, such as one asking the user something. Android's not
+     * responding warning shows over it without taking its place.
      */
-    private boolean backtalkShowing() {
-        return root("dumpsys activity activities | grep -q 'ResumedActivity.* " + BACKTALK + "/' && echo yes")
+    private boolean readerShowing() {
+        return root("dumpsys activity activities | grep -q 'ResumedActivity.* " + reader.pkg + "/' && echo yes")
                 .output.contains("yes");
     }
 
@@ -618,7 +622,7 @@ final class SetupSteps {
                 }
                 if (status == HookStatus.FAILED) {
                     throw new StopException("The Satellite hook is loaded, but it can't find what it needs in this version of "
-                            + "Orbit's screen reader, so Backtalk won't be turned on.");
+                            + "Orbit's screen reader, so " + reader.label + " won't be turned on.");
                 }
                 if (status == HookStatus.LOADED && SystemClock.uptimeMillis() > until - 45_000) break; // it reports at once
                 SystemClock.sleep(3000);
@@ -628,7 +632,8 @@ final class SetupSteps {
                 restartScreenReader();
             }
         }
-        throw new StopException("The Satellite hook isn't working in Orbit's screen reader, so Backtalk won't be turned on.");
+        throw new StopException("The Satellite hook isn't working in Orbit's screen reader, so " + reader.label
+                + " won't be turned on.");
     }
 
     enum HookStatus { NOT_LOADED, LOADED, WORKING, FAILED }
@@ -672,48 +677,63 @@ final class SetupSteps {
         SystemClock.sleep(3000);
     }
 
-    private Outcome enableBacktalk() throws StopException {
+    /**
+     * Turns the screen reader on, and the other one off if it was on: both would speak, and only one can have the Orbit's
+     * keys.
+     */
+    private Outcome enableReader() throws StopException {
         String services = Settings.Secure.getString(context.getContentResolver(),
                 Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES);
         boolean on = Settings.Secure.getInt(context.getContentResolver(), Settings.Secure.ACCESSIBILITY_ENABLED, 0) == 1;
-        String list = DeviceSetup.withServices(services, BACKTALK_SERVICE);
+        List<String> others = new ArrayList<>();
+        for (Reader r : Reader.values()) if (r != reader) others.add(r.pkg);
+        String list = DeviceSetup.withServices(DeviceSetup.withoutPackages(services, others), readerService());
         if (on && list.equals(services)) return Outcome.DONE;
         rootOrStop("settings put secure enabled_accessibility_services " + SetupBackup.quote(list)
-                + " && settings put secure accessibility_enabled 1", "Setup couldn't turn Backtalk on.");
-        listener.say("Turned Backtalk on.");
+                + " && settings put secure accessibility_enabled 1", "Setup couldn't turn " + reader.label + " on.");
+        listener.say("Turned " + reader.label + " on.");
         return Outcome.DONE;
     }
 
-    /** Backtalk binds the Satellite hook's display service; if it hasn't, the hook asks it to look again. */
+    /** The screen reader's accessibility service, as the installed copy declares it. */
+    private String readerService() {
+        Intent service = new Intent("android.accessibilityservice.AccessibilityService").setPackage(reader.pkg);
+        for (ResolveInfo info : pm.queryIntentServices(service, PackageManager.GET_META_DATA)) {
+            if (info.serviceInfo != null) {
+                return new ComponentName(info.serviceInfo.packageName, info.serviceInfo.name).flattenToString();
+            }
+        }
+        return reader.defaultService();
+    }
+
+    /** The screen reader binds the Satellite hook's display service; if it hasn't, the hook asks it to look again. */
     private Outcome checkDisplay() throws StopException {
         for (int attempt = 0; attempt < 2; attempt++) {
             long until = SystemClock.uptimeMillis() + 30_000;
             while (SystemClock.uptimeMillis() < until) {
-                String services = root("dumpsys activity services " + HOOK + "/.OrbitDisplayService").output;
-                if (services.contains("ConnectionRecord") && services.contains(BACKTALK)) return Outcome.DONE;
+                String services = root("dumpsys activity services " + HOOK + "/" + reader.hookService).output;
+                if (services.contains("ConnectionRecord") && services.contains(reader.pkg)) return Outcome.DONE;
                 SystemClock.sleep(2000);
             }
             if (attempt == 0) root("am broadcast -f 0x20 -n " + HOOK + "/.ConnectReceiver");
         }
-        throw new StopException("Backtalk isn't using the Orbit's keys. Check that Backtalk is on, then start setup again.",
-                Resume.NEVER);
+        throw new StopException(reader.label + " isn't using the Orbit's keys. Check that " + reader.label + " is on, "
+                + "then start setup again.", Resume.NEVER);
     }
 
     /**
-     * Opens the step aside script with Backtalk, which asks the user before installing it, the way Backtalk installs
+     * Opens the step aside script with the screen reader, which asks the user before installing it, the way it installs
      * any script. A newer copy with the same id updates it, again after asking.
      */
-    @android.annotation.SuppressLint("SdCardPath") // Backtalk's own storage, read with root
     private Outcome installScript() throws Exception {
-        String wanted = sha256(readAsset(SCRIPT));
-        String installedPath = "/data/data/" + BACKTALK + "/files/scripts/orbit-step-aside/main.js";
-        Check installed = () -> root("sha256sum " + installedPath).output.startsWith(wanted);
+        String wanted = sha256(readAsset(reader.script));
+        Check installed = () -> root("sha256sum " + reader.installedScript()).output.startsWith(wanted);
         if (installed.test()) return Outcome.DONE;
-        boolean done = askInBacktalk("am start -a android.intent.action.VIEW -t application/javascript -d " + SCRIPT_URI
-                        + " -p " + BACKTALK,
-                "Backtalk is asking to install the Orbit step aside script, which keeps it quiet in Orbit's apps. "
+        boolean done = askInReader("am start -a android.intent.action.VIEW -t " + reader.scriptType + " -d "
+                        + reader.scriptUri() + " -p " + reader.pkg,
+                reader.label + " is asking to install the Orbit step aside script, which keeps it quiet in Orbit's apps. "
                         + "Choose Install.",
-                installed, () -> false, "Setup couldn't open the step aside script with Backtalk.");
+                installed, () -> false, "Setup couldn't open the step aside script with " + reader.label + ".");
         if (!done) {
             throw new StopException("The step aside script wasn't installed. Start setup again to be asked again.",
                     Resume.NEVER);
@@ -831,14 +851,14 @@ final class SetupSteps {
         }
     }
 
-    /** Whether Backtalk is installed and can use another app as a braille display, once the user allows it. */
-    private boolean backtalkReady() {
-        return installed(BACKTALK) != null && backtalkHasDisplayApi();
+    /** Whether the screen reader is installed and can use another app as a braille display, once the user allows it. */
+    private boolean readerReady() {
+        return installed(reader.pkg) != null && readerHasDisplayApi();
     }
 
-    /** Whether the installed Backtalk can use another app as a braille display, once the user allows it. */
-    private boolean backtalkHasDisplayApi() {
-        return pm.resolveActivity(new Intent(ASK_BRAILLE_DISPLAY).setPackage(BACKTALK), 0) != null;
+    /** Whether the installed screen reader can use another app as a braille display, once the user allows it. */
+    private boolean readerHasDisplayApi() {
+        return pm.resolveActivity(new Intent(reader.askAction()).setPackage(reader.pkg), 0) != null;
     }
 
     private void install(File apk, String name) throws StopException {
@@ -929,13 +949,6 @@ final class SetupSteps {
 
     private PackageInfo archiveInfo(File apk, int flags) {
         return pm.getPackageArchiveInfo(apk.getPath(), flags | PackageManager.GET_SIGNATURES);
-    }
-
-    /** Whether a Backtalk APK can use another app as a braille display: it has the screen that asks the user. */
-    private static boolean hasApprovalActivity(PackageInfo info) {
-        if (info.activities == null) return false;
-        for (android.content.pm.ActivityInfo a : info.activities) if (APPROVAL_ACTIVITY.equals(a.name)) return true;
-        return false;
     }
 
     /** A copy of a file the computer provided, in this app's storage; null if it didn't provide it. */

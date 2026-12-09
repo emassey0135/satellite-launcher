@@ -8,7 +8,7 @@ import android.content.Intent;
 /**
  * Goes home when the launcher has just been updated while it is the home app. Installing the update stops the launcher,
  * and Android doesn't bring the home app back by itself: whatever was behind it comes to the front instead, such as
- * Backtalk's settings, left open since setup installed the step aside script.
+ * Backtalk's or SandFly's settings, left open since setup installed the step aside script.
  */
 public final class UpdatedReceiver extends BroadcastReceiver {
     @Override public void onReceive(Context context, Intent intent) {
