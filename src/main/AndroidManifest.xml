@@ -67,6 +67,13 @@
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
             </intent-filter>
         </receiver>
+        <!-- The Satellite hook says here when Backtalk or SandFly lets go of the Orbit display, which it does when it
+             crashes, so that it can be started again; what it does is checked here, so anyone may send it. -->
+        <receiver android:name=".ReaderWatch" android:exported="true">
+            <intent-filter>
+                <action android:name="dev.emassey0135.satellite.action.READER_GONE" />
+            </intent-filter>
+        </receiver>
         <receiver android:name=".UpdatedReceiver" android:exported="false">
             <intent-filter>
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
