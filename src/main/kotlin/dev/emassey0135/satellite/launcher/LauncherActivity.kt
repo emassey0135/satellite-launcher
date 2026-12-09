@@ -416,6 +416,7 @@ class LauncherActivity : Activity() {
             "format" -> ui.confirm("Format SD card? This erases everything on it") { if (it) formatSdCard() }
             "userguide" -> openUserGuide()
             "setup" -> runSetup()
+            "reader" -> chooseReader()
             else -> say("Not available")
         }
     }
@@ -467,6 +468,29 @@ class LauncherActivity : Activity() {
         if (SetupService.isActive(this)) return say("Setup is already running.")
         ui.confirm("Run Satellite Setup? It checks everything Satellite needs and puts right what isn't, and the device may restart.") { yes ->
             if (yes) startForegroundService(Intent(this, SetupService::class.java))
+        }
+    }
+
+    /**
+     * Which screen reader reads Android apps: Backtalk or SandFly. Choosing the other runs setup with it, which installs
+     * it if it isn't, has the user allow it to use the Orbit's keys and install its step aside script, and turns it on in
+     * place of the first. Setup puts the choice right if it is stopped partway, as it would any other setup.
+     */
+    private fun chooseReader() {
+        if (SetupService.isActive(this)) return say("Setup is running. Choose once it has finished.")
+        val readers = Reader.values()
+        val on = Reader.enabled(this)
+        ui.launch {
+            val names = readers.map { if (it == on) "${it.label}, on" else it.label }
+            val chosen = ui.choose("Android screen reader", names, (on ?: Reader.chosen(this)).ordinal)
+                ?.let { readers[it] } ?: return@launch
+            if (chosen == on) return@launch ui.announce("${chosen.label} is already on")
+            val download = if (DeviceSetup.isInstalled(packageManager, chosen.pkg)) "" else "downloads ${chosen.label}, "
+            val instead = if (on != null) " in place of ${on.label}" else ""
+            val question = "Switch to ${chosen.label}? Setup ${download}asks you to let it use the Orbit's keys and to " +
+                "install its step aside script, then turns it on$instead."
+            if (!ui.confirm(question)) return@launch
+            startForegroundService(Intent(this, SetupService::class.java).putExtra(SetupService.EXTRA_READER, chosen.id))
         }
     }
 

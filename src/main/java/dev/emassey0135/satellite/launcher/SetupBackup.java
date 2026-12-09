@@ -25,7 +25,8 @@ final class SetupBackup {
     boolean lsposedConfigSaved;
     boolean lsposedConfigLogSaved;
     boolean hookInstalled;
-    boolean backtalkInstalled;
+    /** The screen readers for Android apps (Backtalk, SandFly) that were installed, by package. */
+    final java.util.Set<String> readersInstalled = new java.util.HashSet<>();
     /** Magisk policies' notification setting by app uid. */
     final Map<Integer, Integer> rootNotifications = new LinkedHashMap<>();
     int launcherUid;
@@ -59,7 +60,10 @@ final class SetupBackup {
         }
         s.append("touch ").append(SetupSteps.GUARD_MODULE).append("/remove\n");
         if (!hookInstalled) s.append("pm uninstall ").append(SetupSteps.HOOK).append('\n');
-        if (!backtalkInstalled) s.append("pm uninstall ").append(SetupSteps.BACKTALK).append('\n');
+        // Each screen reader setup could have installed, whichever was chosen then, as the user can switch later.
+        for (Reader r : Reader.values()) {
+            if (!readersInstalled.contains(r.pkg)) s.append("pm uninstall ").append(r.pkg).append('\n');
+        }
         for (Map.Entry<Integer, Integer> e : rootNotifications.entrySet()) {
             s.append("magisk --sqlite \"UPDATE policies SET notification=").append(e.getValue())
                     .append(" WHERE uid=").append(e.getKey()).append("\"\n");

@@ -34,8 +34,9 @@ import java.util.Locale;
  * <p>The computer's choices, each on unless a start says otherwise and kept for later runs (including after setup's
  * restarts) until another start changes it: {@code --ez google_play false} leaves Google Play as it is rather than
  * turning it on where it was turned off, {@code --ez turn_off_dnd false} leaves Do Not Disturb as it is on the first
- * run rather than turning it off, and {@code --es locale en-GB} sets the device's language, which is otherwise left
- * alone.
+ * run rather than turning it off, {@code --es locale en-GB} sets the device's language, which is otherwise left
+ * alone, and {@code --es reader sandfly} chooses SandFly as the screen reader for Android apps ({@link Reader}; Backtalk
+ * unless chosen, or the one that is on). The launcher's own menu also starts setup with a reader, to switch to it.
  *
  * <p>Setup also brings the Satellite hook and the launcher up to date with their latest releases; the launcher starts it
  * with {@link #EXTRA_UPDATE} when the user chooses to install updates.
@@ -56,6 +57,8 @@ public final class SetupService extends Service {
     static final String EXTRA_TURN_OFF_DND = "turn_off_dnd";
     /** The device's language as a language tag, such as en-GB; left alone unless given. */
     static final String EXTRA_LOCALE = "locale";
+    /** The screen reader for Android apps, by {@link Reader#id}. */
+    static final String EXTRA_READER = "reader";
     private static final String CHANNEL = "setup";
 
     /** Orbit's screen reader, which setup only speaks through: it never takes the keypad, which stays the launcher's. */
@@ -99,6 +102,9 @@ public final class SetupService extends Service {
         if (intent != null && intent.hasExtra(EXTRA_LOCALE)) {
             options.edit().putString(EXTRA_LOCALE, intent.getStringExtra(EXTRA_LOCALE)).commit();
         }
+        // One it doesn't know, such as from a newer computer installer, leaves the choice as it was.
+        Reader reader = intent == null ? null : Reader.withId(intent.getStringExtra(EXTRA_READER));
+        if (reader != null) options.edit().putString(EXTRA_READER, reader.id).commit();
         sr = new OrbitReader(this, new OrbitReader.Listener() {
             @Override public void readerReady() {
                 if (resuming && speakAfter == 0) {
@@ -129,7 +135,7 @@ public final class SetupService extends Service {
             Log.i(TAG, "setup: " + result);
             if (result == SetupEngine.Result.FINISHED) {
                 File update = steps.launcherUpdate();
-                // Finish at home, wherever setup left the user (such as Backtalk's script settings), once the last
+                // Finish at home, wherever setup left the user (such as the screen reader's scripts), once the last
                 // message has been said: the launcher's own announcement would cut it off.
                 long held = Math.max(0, speakAfter - android.os.SystemClock.uptimeMillis());
                 android.os.SystemClock.sleep(held + LAST_MESSAGE_MS);

@@ -259,6 +259,7 @@ class LauncherModel { // not final: tests replace isSelfVoicing, which needs a P
         Node settings = Node.folder("Settings");
         if (installed.containsKey("com.orbit.settings")) { settings.children.add(Node.app("com.orbit.settings")); used.add("com.orbit.settings"); }
         settings.children.add(Node.action("sr_settings", "Screen Reader Settings"));
+        settings.children.add(Node.action("reader", "Android Screen Reader"));
         for (String p : new String[]{"com.orbit.voicemanager", "com.orbit.googlevoicemanager"})
             if (installed.containsKey(p)) { settings.children.add(Node.app(p)); used.add(p); }
         root.children.add(settings);
@@ -340,6 +341,7 @@ class LauncherModel { // not final: tests replace isSelfVoicing, which needs a P
                 {"format", "Format SD Card", "Tools"},
                 {"setup", "Satellite Setup", "Tools"},
                 {"sr_settings", "Screen Reader Settings", "Settings"},
+                {"reader", "Android Screen Reader", "Settings"},
                 {"userguide", "User Guide", "Help"},
                 {"about", "About Device", "Help"},
                 {"plus", "Check for Plus License", "Help"},
